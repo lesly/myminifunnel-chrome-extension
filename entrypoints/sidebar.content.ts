@@ -34,6 +34,11 @@ interface ExtensionData {
   };
 }
 
+function esc(str: string): string {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
 export default defineContentScript({
   matches: ['https://never.invalid/*'], // Never matches - only injected via activeTab + scripting
   runAt: 'document_idle',
@@ -305,7 +310,7 @@ export default defineContentScript({
         selectEl.innerHTML = data.funnels
           .map(
             (f) =>
-              `<option value="${f.id}" data-shortcode="${f.short_code || ''}" data-shorturl="${f.shortURL || ''}">${f.name}${!f.is_published ? ' (Draft)' : ''}</option>`
+              `<option value="${esc(f.id)}" data-shortcode="${esc(f.short_code || '')}" data-shorturl="${esc(f.shortURL || '')}">${esc(f.name)}${!f.is_published ? ' (Draft)' : ''}</option>`
           )
           .join('');
       }
@@ -318,14 +323,14 @@ export default defineContentScript({
             .map(
               (lead) => `
               <div class="mmf-lead">
-                <img class="mmf-lead-avatar" src="https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(lead.email || lead.name || 'user')}" alt="${lead.name || 'Contact'}" />
+                <img class="mmf-lead-avatar" src="https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(lead.email || lead.name || 'user')}" alt="${esc(lead.name || 'Contact')}" />
                 <div class="mmf-lead-info">
-                  <div class="mmf-lead-name">${lead.name || 'Anonymous'}</div>
-                  <div class="mmf-lead-meta">${lead.funnel_name || ''}</div>
+                  <div class="mmf-lead-name">${esc(lead.name || 'Anonymous')}</div>
+                  <div class="mmf-lead-meta">${esc(lead.funnel_name || '')}</div>
                 </div>
                 <div class="mmf-lead-right">
-                  ${lead.country_code ? `<span class="mmf-lead-flag">${countryCodeToFlag(lead.country_code)}</span>` : ''}
-                  ${lead.created_date ? `<span class="mmf-lead-date">${formatDate(lead.created_date)}</span>` : ''}
+                  ${lead.country_code ? `<span class="mmf-lead-flag">${esc(countryCodeToFlag(lead.country_code))}</span>` : ''}
+                  ${lead.created_date ? `<span class="mmf-lead-date">${esc(formatDate(lead.created_date))}</span>` : ''}
                 </div>
               </div>
             `
