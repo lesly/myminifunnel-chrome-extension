@@ -2,7 +2,7 @@
   "name": "my-mini-funnel-dashboard",
   "description": "Quick access to your funnel stats, leads, and copy links from anywhere",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "wxt",
