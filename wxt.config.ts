@@ -7,7 +7,7 @@ export default defineConfig({
   manifest: {
     name: 'My Mini Funnel Dashboard',
     description: 'Quick access to your funnel stats, leads, and copy links from anywhere',
-    version: '1.0.1',
+    version: '1.0.2',
     permissions: ['storage', 'activeTab', 'scripting'],
     host_permissions: ['https://app.myminifunnel.com/*', 'https://app.base44.com/*'],
     icons: {

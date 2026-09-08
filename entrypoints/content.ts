@@ -16,23 +16,53 @@ export default defineContentScript({
       };
     }
 
-    // Send auth token to background script
-    function sendAuthToken() {
+    let lastSentToken: string | null = null;
+
+    // Send auth token to background script. Returns true once a token has been sent.
+    function sendAuthToken(): boolean {
       const authData = getAuthData();
-      if (authData.token) {
+      if (!authData.token || authData.token === lastSentToken) return false;
+
+      lastSentToken = authData.token;
+      try {
         chrome.runtime.sendMessage({
           type: 'AUTH_TOKEN_FOUND',
           data: authData,
         });
+      } catch {
+        // Extension was reloaded out from under this script - nothing to do.
+        return false;
       }
+      return true;
     }
 
     // Send immediately on load
-    sendAuthToken();
+    const sentOnLoad = sendAuthToken();
 
-    // Also listen for storage changes (in case user logs in/out)
+    // If the user was logged out, the token only appears once they finish logging
+    // in, often on this very tab. The `storage` event does not fire in the tab that
+    // wrote the value, so without this the token is never picked up and the sidebar
+    // sits on "Connect account" with no explanation. Watch for it for a couple of
+    // minutes, which covers a login.
+    if (!sentOnLoad) {
+      const deadline = Date.now() + 120_000;
+      const poll = setInterval(() => {
+        if (sendAuthToken() || Date.now() > deadline) {
+          clearInterval(poll);
+        }
+      }, 1000);
+    }
+
+    // Catch a login that completed in another tab
     window.addEventListener('storage', (e) => {
       if (e.key === 'base44_access_token') {
+        sendAuthToken();
+      }
+    });
+
+    // Coming back to this tab is a good moment to re-check
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
         sendAuthToken();
       }
     });

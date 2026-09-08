@@ -24,3 +24,6 @@ web-ext.config.ts
 *.njsproj
 *.sln
 *.sw?
+
+# bun.lock is the tracked lockfile for this project
+package-lock.json

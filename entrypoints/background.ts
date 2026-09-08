@@ -4,15 +4,23 @@
  */
 
 // API configuration
+// Base44 rejects backend function calls made to the platform domain
+// (app.base44.com -> 403 "Use the app's subdomain instead"), so always call
+// the app's own domain.
 const API_CONFIG = {
-  serverUrl: 'https://app.base44.com',
-  appId: '6901efa51535', // My Mini Funnel app ID
+  serverUrl: 'https://app.myminifunnel.com',
+  appId: '6901efa51538a92984539090', // My Mini Funnel app ID
 };
 
 // Cache for extension data
 let cachedData: ExtensionData | null = null;
 let lastFetchTime = 0;
 const CACHE_DURATION = 30 * 1000; // 30 seconds
+
+// Bumped whenever the stored token changes. A fetch that started under an older
+// token must not populate the cache, or switching accounts can show the previous
+// account's stats.
+let tokenGeneration = 0;
 
 interface AuthData {
   token: string;
@@ -170,15 +178,25 @@ export default defineBackground(() => {
 
 // Handle auth token received from content script
 async function handleAuthToken(data: AuthData) {
-  const { token, appId, serverUrl } = data;
+  const { token } = data;
   if (!token) return;
 
-  // Store auth data
-  await chrome.storage.local.set({
-    authToken: token,
-    appId: appId || API_CONFIG.appId,
-    serverUrl: serverUrl || API_CONFIG.serverUrl,
-  });
+  const { authToken: previousToken } = await chrome.storage.local.get(['authToken']);
+
+  // Store the token only. The app's localStorage can hand us a serverUrl of
+  // app.base44.com, which no longer serves backend functions, so we ignore
+  // whatever it reports and always use API_CONFIG.
+  await chrome.storage.local.set({ authToken: token });
+  await chrome.storage.local.remove(['appId', 'serverUrl']);
+
+  // A different token means a different account. Drop anything cached under the
+  // old one so we never render the previous account's data.
+  if (previousToken !== token) {
+    tokenGeneration++;
+    cachedData = null;
+    lastFetchTime = 0;
+    await chrome.storage.local.remove(['userData']);
+  }
 
   // Prefetch data for faster first load
   fetchExtensionData().catch(() => {});
@@ -193,19 +211,15 @@ async function fetchExtensionData(): Promise<ExtensionData> {
   }
 
   // Get stored auth
-  const { authToken, appId, serverUrl } = await chrome.storage.local.get([
-    'authToken',
-    'appId',
-    'serverUrl',
-  ]);
+  const stored = await chrome.storage.local.get(['authToken']);
+  const authToken = stored.authToken as string | undefined;
 
   if (!authToken) {
     throw new Error('Not connected. Please open My Mini Funnel app first.');
   }
 
-  const baseUrl = serverUrl || API_CONFIG.serverUrl;
-  const appIdentifier = appId || API_CONFIG.appId;
-  const url = `${baseUrl}/api/apps/${appIdentifier}/functions/getExtensionData`;
+  const generation = tokenGeneration;
+  const url = `${API_CONFIG.serverUrl}/api/apps/${API_CONFIG.appId}/functions/getExtensionData`;
 
   // Call getExtensionData function
   const response = await fetch(url, {
@@ -221,15 +235,30 @@ async function fetchExtensionData(): Promise<ExtensionData> {
   if (!response.ok) {
     if (response.status === 401) {
       await chrome.storage.local.remove(['authToken', 'userData']);
+      cachedData = null;
+      lastFetchTime = 0;
       throw new Error('Session expired. Please log in to My Mini Funnel again.');
     }
-    throw new Error(`API error: ${response.status}`);
+    // getExtensionData names the query that failed in a `step` field. It carries no
+    // data, and it turns a bare "API error: 500" into something actionable.
+    const step = await response
+      .clone()
+      .json()
+      .then((body) => (typeof body?.step === 'string' ? body.step : null))
+      .catch(() => null);
+    throw new Error(`API error: ${response.status}${step ? ` (${step})` : ''}`);
   }
 
   const result = await response.json();
 
   // Handle Base44 response format
   const data: ExtensionData = result.data || result;
+
+  // The token changed while this request was in flight - the response belongs to
+  // the previous account, so return it to this caller but never cache it.
+  if (generation !== tokenGeneration) {
+    return data;
+  }
 
   // Cache the data
   cachedData = data;
