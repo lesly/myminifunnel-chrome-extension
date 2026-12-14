@@ -1,9 +1,9 @@
 /**
- * Content script for app.myminifunnel.com
+ * Content script for the app (app.kindknock.com, and app.myminifunnel.com until the switch)
  * Reads auth token from localStorage and sends to background script
  */
 export default defineContentScript({
-  matches: ['https://app.myminifunnel.com/*'],
+  matches: ['https://app.kindknock.com/*', 'https://app.myminifunnel.com/*'],
   runAt: 'document_idle',
 
   main() {

@@ -3,9 +3,12 @@
  * Injects a sliding sidebar into any webpage
  */
 
+import { DEFAULT_APP } from '../utils/appAddress';
+
 interface Funnel {
   id: string;
   name: string;
+  slug?: string;
   short_code?: string;
   shortURL?: string;
   is_published: boolean;
@@ -44,6 +47,7 @@ export default defineContentScript({
   runAt: 'document_idle',
 
   main() {
+    let appOrigin = DEFAULT_APP;
     let sidebarVisible = false;
     let sidebarEl: HTMLElement | null = null;
     let overlayEl: HTMLElement | null = null;
@@ -104,22 +108,28 @@ export default defineContentScript({
     }
 
     function createSidebar() {
+      // A closed shadow root: the page under the sidebar cannot read the coach's leads in it, and its
+      // styles do not mix with ours.
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = host.attachShadow({ mode: 'closed' });
+
       // Inject styles
       const style = document.createElement('style');
       style.textContent = getSidebarStyles();
-      document.head.appendChild(style);
+      root.appendChild(style);
 
       // Create overlay
       overlayEl = document.createElement('div');
       overlayEl.className = 'mmf-overlay';
       overlayEl.addEventListener('click', hideSidebar);
-      document.body.appendChild(overlayEl);
+      root.appendChild(overlayEl);
 
       // Create sidebar
       sidebarEl = document.createElement('div');
       sidebarEl.className = 'mmf-sidebar';
       sidebarEl.innerHTML = getSidebarHTML();
-      document.body.appendChild(sidebarEl);
+      root.appendChild(sidebarEl);
 
       // Add event listeners
       setupEventListeners();
@@ -174,6 +184,11 @@ export default defineContentScript({
         showConnectScreen();
         return;
       }
+
+      // Links go to the address this account uses
+      appOrigin = authStatus.appOrigin || DEFAULT_APP;
+      sidebarEl?.querySelector('.mmf-view-all')?.setAttribute('href', `${appOrigin}/contacts`);
+      sidebarEl?.querySelector('.mmf-footer a')?.setAttribute('href', appOrigin);
 
       // Show loading
       loadingEl?.classList.add('mmf-visible');
@@ -310,7 +325,7 @@ export default defineContentScript({
         selectEl.innerHTML = data.funnels
           .map(
             (f) =>
-              `<option value="${esc(f.id)}" data-shortcode="${esc(f.short_code || '')}" data-shorturl="${esc(f.shortURL || '')}">${esc(f.name)}${!f.is_published ? ' (Draft)' : ''}</option>`
+              `<option value="${esc(f.id)}" data-slug="${esc(f.slug || f.id)}" data-shortcode="${esc(f.short_code || '')}" data-shorturl="${esc(f.shortURL || '')}">${esc(f.name)}${!f.is_published ? ' (Draft)' : ''}</option>`
           )
           .join('');
       }
@@ -323,7 +338,7 @@ export default defineContentScript({
             .map(
               (lead) => `
               <div class="mmf-lead">
-                <img class="mmf-lead-avatar" src="https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(lead.email || lead.name || 'user')}" alt="${esc(lead.name || 'Contact')}" />
+                <img class="mmf-lead-avatar" src="https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(lead.id)}" alt="${esc(lead.name || 'Contact')}" />
                 <div class="mmf-lead-info">
                   <div class="mmf-lead-name">${esc(lead.name || 'Anonymous')}</div>
                   <div class="mmf-lead-meta">${esc(lead.funnel_name || '')}</div>
@@ -353,15 +368,15 @@ export default defineContentScript({
       const option = selectEl.options[selectEl.selectedIndex];
       const shortUrl = option.dataset.shorturl;
       const shortCode = option.dataset.shortcode;
-      const id = selectEl.value;
+      const slug = option.dataset.slug || selectEl.value;
 
       let url = '';
       if (shortUrl) {
         url = shortUrl;
       } else if (shortCode) {
-        url = `https://app.myminifunnel.com/f/${shortCode}`;
+        url = `${appOrigin}/f/${shortCode}`;
       } else {
-        url = `https://app.myminifunnel.com/publicfunnel?slug=${id}`;
+        url = `${appOrigin}/PublicFunnel?slug=${encodeURIComponent(slug)}`;
       }
 
       const embed = `<iframe src="${url}" width="100%" height="600" frameborder="0"></iframe>`;
@@ -403,7 +418,7 @@ export default defineContentScript({
       return `
         <div class="mmf-header">
           <div class="mmf-logo">
-            <img src="${iconUrl}" alt="My Mini Funnel" class="mmf-header-icon" />
+            <img src="${iconUrl}" alt="Kindknock" class="mmf-header-icon" />
             <span>Dashboard</span>
           </div>
           <div class="mmf-header-actions">
@@ -437,9 +452,9 @@ export default defineContentScript({
 
           <div class="mmf-connect-screen">
             <div class="mmf-connect-logo">
-              <img src="${iconUrl}" alt="My Mini Funnel" class="mmf-connect-icon" />
+              <img src="${iconUrl}" alt="Kindknock" class="mmf-connect-icon" />
             </div>
-            <h3>My Mini Funnel</h3>
+            <h3>Kindknock</h3>
             <p>Connect your account to view stats and manage funnels.</p>
             <button class="mmf-connect-btn">Connect Account</button>
             <div class="mmf-waiting">
@@ -477,7 +492,7 @@ export default defineContentScript({
             <div class="mmf-section">
               <div class="mmf-section-header">
                 <label class="mmf-label">Recent Leads</label>
-                <a href="https://app.myminifunnel.com/contacts" target="_blank" class="mmf-view-all">View All</a>
+                <a href="${appOrigin}/contacts" target="_blank" class="mmf-view-all">View All</a>
               </div>
               <div class="mmf-leads-list"></div>
             </div>
@@ -487,7 +502,7 @@ export default defineContentScript({
         </div>
 
         <div class="mmf-footer">
-          <a href="https://app.myminifunnel.com" target="_blank">Open Full Dashboard</a>
+          <a href="${appOrigin}" target="_blank">Open Full Dashboard</a>
         </div>
       `;
     }
@@ -767,11 +782,13 @@ export default defineContentScript({
 
         .mmf-funnel-select {
           width: 100%;
-          padding: 10px 12px;
+          padding: 10px 38px 10px 12px;
           border: 1px solid #e5e7eb;
           border-radius: 8px;
           font-size: 14px;
-          background: white;
+          -webkit-appearance: none;
+          appearance: none;
+          background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 13px center;
           cursor: pointer;
           color: #1f2937;
         }
