@@ -107,22 +107,28 @@ export default defineContentScript({
     }
 
     function createSidebar() {
+      // A closed shadow root: the page under the sidebar cannot read the coach's leads in it, and its
+      // styles do not mix with ours.
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = host.attachShadow({ mode: 'closed' });
+
       // Inject styles
       const style = document.createElement('style');
       style.textContent = getSidebarStyles();
-      document.head.appendChild(style);
+      root.appendChild(style);
 
       // Create overlay
       overlayEl = document.createElement('div');
       overlayEl.className = 'mmf-overlay';
       overlayEl.addEventListener('click', hideSidebar);
-      document.body.appendChild(overlayEl);
+      root.appendChild(overlayEl);
 
       // Create sidebar
       sidebarEl = document.createElement('div');
       sidebarEl.className = 'mmf-sidebar';
       sidebarEl.innerHTML = getSidebarHTML();
-      document.body.appendChild(sidebarEl);
+      root.appendChild(sidebarEl);
 
       // Add event listeners
       setupEventListeners();
@@ -331,7 +337,7 @@ export default defineContentScript({
             .map(
               (lead) => `
               <div class="mmf-lead">
-                <img class="mmf-lead-avatar" src="https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(lead.email || lead.name || 'user')}" alt="${esc(lead.name || 'Contact')}" />
+                <img class="mmf-lead-avatar" src="https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(lead.id)}" alt="${esc(lead.name || 'Contact')}" />
                 <div class="mmf-lead-info">
                   <div class="mmf-lead-name">${esc(lead.name || 'Anonymous')}</div>
                   <div class="mmf-lead-meta">${esc(lead.funnel_name || '')}</div>

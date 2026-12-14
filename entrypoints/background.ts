@@ -3,7 +3,7 @@
  * Handles auth token storage, API calls, and sidebar toggling
  */
 
-import { appOriginOf, DEFAULT_APP, NEW_APP, OLD_APP } from '../utils/appAddress';
+import { appOriginOf, DEFAULT_APP, signInOriginOf } from '../utils/appAddress';
 
 // Part of the API's address, kept from the app's first host. Do not change it.
 const APP_ID = '6901efa51538a92984539090';
@@ -97,7 +97,7 @@ export default defineBackground(() => {
   // Listen for messages from content script and sidebar
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'AUTH_TOKEN_FOUND') {
-      handleAuthToken(message.data, appOriginOf(sender.url));
+      handleAuthToken(message.data, signInOriginOf(sender.url));
       // Auto-close the ExtensionConnect tab and open sidebar on original tab
       if (sender.tab?.id && sender.tab.url?.includes('ExtensionConnect')) {
         const originalTabId = connectingFromTabId;
@@ -181,11 +181,7 @@ async function handleAuthToken(data: AuthData, origin: string | null) {
   const { token } = data;
   if (!token || !origin) return;
 
-  const { authToken: previousToken, appOrigin: previousOrigin } = await chrome.storage.local.get(['authToken', 'appOrigin']);
-
-  // After the switch, the old address still opens funnels, and the browser may hold an old token
-  // there. Once an account has connected on the new address, only that address counts.
-  if (previousOrigin === NEW_APP && origin === OLD_APP) return;
+  const { authToken: previousToken } = await chrome.storage.local.get(['authToken']);
 
   await chrome.storage.local.set({ authToken: token, appOrigin: origin });
   await chrome.storage.local.remove(['appId', 'serverUrl']);

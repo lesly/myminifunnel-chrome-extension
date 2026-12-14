@@ -16,3 +16,13 @@ export function appOriginOf(url: string | undefined): string | null {
     return null;
   }
 }
+
+/**
+ * The app address a sign-in comes from, or null when it must not count. Funnel pages never count:
+ * they open on both addresses for good, and the browser may hold an old sign-in on the one that is
+ * not in use. The app's own pages open only on the address in use.
+ */
+export function signInOriginOf(url: string | undefined): string | null {
+  const origin = appOriginOf(url);
+  return origin && !/^\/(f(\/|$)|publicfunnel\/?$)/i.test(new URL(url!).pathname) ? origin : null;
+}
