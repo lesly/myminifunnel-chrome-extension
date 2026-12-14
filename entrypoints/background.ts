@@ -38,6 +38,7 @@ interface ExtensionData {
   funnels: Array<{
     id: string;
     name: string;
+    slug?: string;
     short_code?: string;
     shortURL?: string;
     is_published: boolean;

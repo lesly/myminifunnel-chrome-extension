@@ -8,6 +8,7 @@ import { DEFAULT_APP } from '../utils/appAddress';
 interface Funnel {
   id: string;
   name: string;
+  slug?: string;
   short_code?: string;
   shortURL?: string;
   is_published: boolean;
@@ -324,7 +325,7 @@ export default defineContentScript({
         selectEl.innerHTML = data.funnels
           .map(
             (f) =>
-              `<option value="${esc(f.id)}" data-shortcode="${esc(f.short_code || '')}" data-shorturl="${esc(f.shortURL || '')}">${esc(f.name)}${!f.is_published ? ' (Draft)' : ''}</option>`
+              `<option value="${esc(f.id)}" data-slug="${esc(f.slug || f.id)}" data-shortcode="${esc(f.short_code || '')}" data-shorturl="${esc(f.shortURL || '')}">${esc(f.name)}${!f.is_published ? ' (Draft)' : ''}</option>`
           )
           .join('');
       }
@@ -367,7 +368,7 @@ export default defineContentScript({
       const option = selectEl.options[selectEl.selectedIndex];
       const shortUrl = option.dataset.shorturl;
       const shortCode = option.dataset.shortcode;
-      const id = selectEl.value;
+      const slug = option.dataset.slug || selectEl.value;
 
       let url = '';
       if (shortUrl) {
@@ -375,7 +376,7 @@ export default defineContentScript({
       } else if (shortCode) {
         url = `${appOrigin}/f/${shortCode}`;
       } else {
-        url = `${appOrigin}/publicfunnel?slug=${id}`;
+        url = `${appOrigin}/PublicFunnel?slug=${encodeURIComponent(slug)}`;
       }
 
       const embed = `<iframe src="${url}" width="100%" height="600" frameborder="0"></iframe>`;
