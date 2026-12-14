@@ -3,14 +3,16 @@
  * Handles auth token storage, API calls, and sidebar toggling
  */
 
-// API configuration
-// Base44 rejects backend function calls made to the platform domain
-// (app.base44.com -> 403 "Use the app's subdomain instead"), so always call
-// the app's own domain.
-const API_CONFIG = {
-  serverUrl: 'https://app.myminifunnel.com',
-  appId: '6901efa51538a92984539090', // My Mini Funnel app ID
-};
+import { appOriginOf, DEFAULT_APP, NEW_APP, OLD_APP } from '../utils/appAddress';
+
+// Part of the API's address, kept from the app's first host. Do not change it.
+const APP_ID = '6901efa51538a92984539090';
+
+/** The app address this account connected on. */
+async function appOrigin(): Promise<string> {
+  const { appOrigin: stored } = await chrome.storage.local.get(['appOrigin']);
+  return appOriginOf(stored as string | undefined) || DEFAULT_APP;
+}
 
 // Cache for extension data
 let cachedData: ExtensionData | null = null;
@@ -24,8 +26,6 @@ let tokenGeneration = 0;
 
 interface AuthData {
   token: string;
-  appId?: string;
-  serverUrl?: string;
 }
 
 interface ExtensionData {
@@ -64,14 +64,13 @@ export default defineBackground(() => {
   chrome.action.onClicked.addListener(async (tab) => {
     if (!tab.id || !tab.url) return;
 
-    // Skip non-injectable pages (Chrome protected pages + Base44 dev environment)
+    // Skip non-injectable pages (Chrome protected pages)
     if (
       tab.url.startsWith('chrome://') ||
       tab.url.startsWith('chrome-extension://') ||
       tab.url.startsWith('about:') ||
       tab.url.startsWith('https://chrome.google.com/') ||
-      tab.url.startsWith('https://chromewebstore.google.com/') ||
-      tab.url.startsWith('https://app.base44.com/')
+      tab.url.startsWith('https://chromewebstore.google.com/')
     ) {
       return;
     }
@@ -98,7 +97,7 @@ export default defineBackground(() => {
   // Listen for messages from content script and sidebar
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'AUTH_TOKEN_FOUND') {
-      handleAuthToken(message.data);
+      handleAuthToken(message.data, appOriginOf(sender.url));
       // Auto-close the ExtensionConnect tab and open sidebar on original tab
       if (sender.tab?.id && sender.tab.url?.includes('ExtensionConnect')) {
         const originalTabId = connectingFromTabId;
@@ -138,10 +137,11 @@ export default defineBackground(() => {
     }
 
     if (message.type === 'GET_AUTH_STATUS') {
-      chrome.storage.local.get(['authToken', 'userData'], (result) => {
+      chrome.storage.local.get(['authToken', 'userData', 'appOrigin'], (result) => {
         sendResponse({
           isConnected: !!result.authToken,
           user: result.userData,
+          appOrigin: appOriginOf(result.appOrigin as string | undefined) || DEFAULT_APP,
         });
       });
       return true;
@@ -169,7 +169,7 @@ export default defineBackground(() => {
       if (sender.tab?.id) {
         connectingFromTabId = sender.tab.id;
       }
-      chrome.tabs.create({ url: 'https://app.myminifunnel.com/ExtensionConnect' });
+      appOrigin().then((origin) => chrome.tabs.create({ url: `${origin}/ExtensionConnect` }));
       sendResponse({ success: true });
       return;
     }
@@ -177,16 +177,17 @@ export default defineBackground(() => {
 });
 
 // Handle auth token received from content script
-async function handleAuthToken(data: AuthData) {
+async function handleAuthToken(data: AuthData, origin: string | null) {
   const { token } = data;
-  if (!token) return;
+  if (!token || !origin) return;
 
-  const { authToken: previousToken } = await chrome.storage.local.get(['authToken']);
+  const { authToken: previousToken, appOrigin: previousOrigin } = await chrome.storage.local.get(['authToken', 'appOrigin']);
 
-  // Store the token only. The app's localStorage can hand us a serverUrl of
-  // app.base44.com, which no longer serves backend functions, so we ignore
-  // whatever it reports and always use API_CONFIG.
-  await chrome.storage.local.set({ authToken: token });
+  // After the switch, the old address still opens funnels, and the browser may hold an old token
+  // there. Once an account has connected on the new address, only that address counts.
+  if (previousOrigin === NEW_APP && origin === OLD_APP) return;
+
+  await chrome.storage.local.set({ authToken: token, appOrigin: origin });
   await chrome.storage.local.remove(['appId', 'serverUrl']);
 
   // A different token means a different account. Drop anything cached under the
@@ -202,7 +203,7 @@ async function handleAuthToken(data: AuthData) {
   fetchExtensionData().catch(() => {});
 }
 
-// Fetch extension data from Base44 backend
+// Fetch extension data from the app's API
 async function fetchExtensionData(): Promise<ExtensionData> {
   // Check cache
   const now = Date.now();
@@ -215,11 +216,11 @@ async function fetchExtensionData(): Promise<ExtensionData> {
   const authToken = stored.authToken as string | undefined;
 
   if (!authToken) {
-    throw new Error('Not connected. Please open My Mini Funnel app first.');
+    throw new Error('Not connected. Please open the Kindknock app first.');
   }
 
   const generation = tokenGeneration;
-  const url = `${API_CONFIG.serverUrl}/api/apps/${API_CONFIG.appId}/functions/getExtensionData`;
+  const url = `${await appOrigin()}/api/apps/${APP_ID}/functions/getExtensionData`;
 
   // Call getExtensionData function
   const response = await fetch(url, {
@@ -237,7 +238,7 @@ async function fetchExtensionData(): Promise<ExtensionData> {
       await chrome.storage.local.remove(['authToken', 'userData']);
       cachedData = null;
       lastFetchTime = 0;
-      throw new Error('Session expired. Please log in to My Mini Funnel again.');
+      throw new Error('Session expired. Please log in to Kindknock again.');
     }
     // getExtensionData names the query that failed in a `step` field. It carries no
     // data, and it turns a bare "API error: 500" into something actionable.
@@ -251,7 +252,7 @@ async function fetchExtensionData(): Promise<ExtensionData> {
 
   const result = await response.json();
 
-  // Handle Base44 response format
+  // The data may come wrapped
   const data: ExtensionData = result.data || result;
 
   // The token changed while this request was in flight - the response belongs to
